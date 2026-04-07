@@ -1,0 +1,141 @@
+// This is your Prisma schema file,
+// learn more about it in the docs: https://pris.ly/d/prisma-schema
+
+// Get a free hosted Postgres database in seconds: `npx create-db`
+
+generator client {
+  provider = "prisma-client"
+  output   = "../src/generated/prisma"
+}
+
+datasource db {
+  provider = "sqlite"
+}
+
+// ─── Event (Tournament/Competition) ─────────────────────────────────────────
+
+model Event {
+  id           String    @id @default(uuid())
+  name         String
+  type         String // "pc" | "mobile" | "other"
+  coverImage   String?
+  description  String?
+  playerCount  Int
+  swissRounds  Int       @default(8)
+  status       String    @default("not_started")
+  currentPhase  String?
+  category      String    @default("swiss")   // "swiss" | "playoff" | "knockout"
+  parentEventId String?                       // links playoff→swiss, knockout→swiss
+  secondParentEventId String?                 // knockout links to both swiss + playoff
+  createdAt     DateTime  @default(now())
+  updatedAt    DateTime  @updatedAt
+
+  config        EventConfig?
+  players       Player[]
+  matches       Match[]
+  announcements Announcement[]
+}
+
+// ─── EventConfig (1:1 with Event) ───────────────────────────────────────────
+
+model EventConfig {
+  id                 String  @id @default(uuid())
+  eventId            String  @unique
+  winPoints          Int     @default(3)
+  drawPoints         Int     @default(1)
+  lossPoints         Int     @default(0)
+  tiebreakerOrder    String  @default("gd,gf,h2h,ga")
+  directQualifyCount Int     @default(8)
+  playoffCount       Int     @default(16)
+  playoffFormat      String  @default("two_leg") // "single" | "two_leg"
+  knockoutFormat     String  @default("single") // "single" | "two_leg"
+  allowSameTierMatch Boolean @default(true)
+
+  event Event @relation(fields: [eventId], references: [id], onDelete: Cascade)
+}
+
+// ─── Player (Participant) ───────────────────────────────────────────────────
+
+model Player {
+  id          String   @id @default(uuid())
+  eventId     String
+  nickname    String
+  gameId      String?
+  avatar      String?
+  tier        Int // 1 | 2 | 3 | 4
+  totalPoints Int      @default(0)
+  totalGF     Int      @default(0)
+  totalGA     Int      @default(0)
+  totalGD     Int      @default(0)
+  wins        Int      @default(0)
+  draws       Int      @default(0)
+  losses      Int      @default(0)
+  played      Int      @default(0)
+  swissRank   Int?
+  finalRank   Int?
+  notes       String?
+  createdAt   DateTime @default(now())
+
+  event         Event   @relation(fields: [eventId], references: [id], onDelete: Cascade)
+  matchesAsA    Match[] @relation("PlayerA")
+  matchesAsB    Match[] @relation("PlayerB")
+  matchesWon    Match[] @relation("Winner")
+
+  @@index([eventId])
+}
+
+// ─── Match ──────────────────────────────────────────────────────────────────
+
+model Match {
+  id         String   @id @default(uuid())
+  eventId    String
+  phase      String // "swiss" | "playoff" | "knockout"
+  round      Int
+  playerAId  String
+  playerBId  String
+  scoreA     Int?
+  scoreB     Int?
+  winnerId   String?
+  status     String   @default("pending") // "pending" | "in_progress" | "completed" | "walkover"
+  matchOrder Int      @default(0)
+  notes      String?
+  createdAt  DateTime @default(now())
+
+  event   Event  @relation(fields: [eventId], references: [id], onDelete: Cascade)
+  playerA Player @relation("PlayerA", fields: [playerAId], references: [id])
+  playerB Player @relation("PlayerB", fields: [playerBId], references: [id])
+  winner  Player? @relation("Winner", fields: [winnerId], references: [id])
+
+  @@index([eventId])
+  @@index([playerAId])
+  @@index([playerBId])
+}
+
+// ─── User (Player/Spectator login account) ──────────────────────────────────
+
+model User {
+  id        String   @id @default(uuid())
+  username  String   @unique
+  password  String                          // bcrypt hashed
+  nickname  String
+  role      String   @default("viewer")     // "viewer" | "player"
+  playerId  String?                         // optional link to a Player record
+  createdAt DateTime @default(now())
+
+  @@index([username])
+}
+
+// ─── Announcement ───────────────────────────────────────────────────────────
+
+model Announcement {
+  id        String   @id @default(uuid())
+  eventId   String?
+  title     String
+  content   String
+  isPinned  Boolean  @default(false)
+  createdAt DateTime @default(now())
+
+  event Event? @relation(fields: [eventId], references: [id], onDelete: Cascade)
+
+  @@index([eventId])
+}
